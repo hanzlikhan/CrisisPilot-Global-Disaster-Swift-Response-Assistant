@@ -1,0 +1,32 @@
+# CrisisPilot LangGraph API — Render Blueprint
+# Place this file at the REPO ROOT when pushing (Render looks for render.yaml there).
+# Secrets are NEVER in this file: GROQ_API_KEY and WEBHOOK_URL are declared
+# with sync: false, so Render prompts for their values in the dashboard and
+# Hanzla pastes them himself. Nothing secret is committed to GitHub.
+services:
+  - type: web
+    name: crisispilot-agents
+    runtime: python
+    plan: free
+    rootDir: crisispilot-agents
+    buildCommand: pip install .
+    startCommand: uvicorn crisispilot.api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: GROQ_API_KEY
+        sync: false
+      - key: WEBHOOK_URL
+        sync: false
+      # Optional corroboration search; leave unset if unused.
+      - key: SERPER_API_KEY
+        sync: false
+# Free-tier notes (honest):
+# - The service sleeps after ~15 min idle; first request then takes ~30-60s
+#   (cold start). Open the /health URL ~10 minutes before the interview.
+# - Filesystem is ephemeral: in-memory checkpoints + audit_log.jsonl are lost
+#   on restart/redeploy. Fine for a demo; not durable storage.
+# - The API has NO authentication (documented in crisispilot/api.py). Keep the
+#   URL private; share it only in the interview. Anyone with the URL could
+#   start incidents and trigger approved-webhook posts.

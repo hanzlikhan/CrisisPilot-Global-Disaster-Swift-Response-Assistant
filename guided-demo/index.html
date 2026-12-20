@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CrisisPilot — Human-Controlled Multi-Agent Disaster Response</title>
+  <meta name="description" content="A no-login guided simulation of CrisisPilot: agents collect and check disaster reports, propose a response, and leave the final decision to a human operator.">
+  <meta property="og:title" content="CrisisPilot — Agents propose. Humans decide.">
+  <meta property="og:description" content="Team Beacon Builders' multi-agent disaster-response project, presented as an honest guided simulation.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='42' fill='%230b7285'/%3E%3Cpath d='M28 58c10-14 18-14 28 0 6 8 12 8 18 0' fill='none' stroke='white' stroke-width='8' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#demo">Skip to guided demo</a>
+  <div class="simulation-banner" role="note">
+    <strong>Guided simulation</strong> — fictional reports and sources. No login, no live data, and no real alert or dispatch.
+  </div>
+
+  <header class="hero">
+    <nav class="nav" aria-label="Page">
+      <a class="brand" href="#top" aria-label="CrisisPilot home"><span class="brand-mark" aria-hidden="true">◉</span> CrisisPilot</a>
+      <div class="nav-links">
+        <a href="#demo">Guided demo</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#original">Original system</a>
+        <a href="#limits">Limitations</a>
+      </div>
+    </nav>
+
+    <div class="hero-grid" id="top">
+      <div>
+        <p class="eyebrow">Team Beacon Builders · Pak Angels Generative AI Hackathon</p>
+        <h1>Agents collect. Agents verify. <span>Humans decide.</span></h1>
+        <p class="lede">CrisisPilot is a real-time multi-agent disaster-response team project. The original agents monitored reports, assessed threats, and sent Discord alerts. This guided redesign adds the missing human-approval gate.</p>
+        <p class="award"><strong>3rd place among 200+ teams</strong> at the Pak Angels Generative AI Hackathon.</p>
+        <div class="hero-actions">
+          <a class="button primary" href="#demo">Run the guided demo</a>
+          <a class="button secondary" href="#architecture">See how it works</a>
+        </div>
+        <ul class="trust-list" aria-label="Demo guarantees">
+          <li>No login or API key</li>
+          <li>Works without a backend</li>
+          <li>Simulated data clearly labelled</li>
+          <li>Human approval always required</li>
+        </ul>
+      </div>
+
+      <aside class="hero-card" aria-label="Session summary">
+        <div class="status-pill"><span aria-hidden="true"></span> Guided demo ready</div>
+        <h2>What this demo proves</h2>
+        <ol>
+          <li>Weak or conflicting evidence is held, not amplified.</li>
+          <li>Strong evidence becomes a recommendation, not an automatic alert.</li>
+          <li>Consequential actions escalate to a person.</li>
+          <li>Every decision shows its reasons and audit trail.</li>
+        </ol>
+        <dl class="session-stats">
+          <div><dt>Decisions run</dt><dd id="stat-total">0</dd></div>
+          <div><dt>Recommend / escalate</dt><dd id="stat-positive">0</dd></div>
+          <div><dt>Hold / insufficient</dt><dd id="stat-held">0</dd></div>
+          <div><dt>Last measured logic time</dt><dd id="stat-latency">—</dd></div>
+        </dl>
+        <p class="fine-print">Session counts start at zero and count only runs in this browser tab.</p>
+      </aside>
+    </div>
+  </header>
+
+  <main>
+    <section class="section" id="demo" aria-labelledby="demo-title">
+      <div class="section-heading">
+        <p class="eyebrow">Interactive walkthrough</p>
+        <h2 id="demo-title">Try the human-control gate</h2>
+        <p>Choose a fictional scenario or build your own report. The decision is computed instantly by deterministic demo logic; the checks are then replayed one by one at reading pace so the reasoning is easy to follow.</p>
+      </div>
+
+      <div class="scenario-grid" id="scenario-grid" aria-label="Guided scenarios"></div>
+
+      <div class="workspace">
+        <form class="panel report-form" id="report-form">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Report intake</p>
+              <h3 id="form-title">Custom simulated report</h3>
+            </div>
+            <span class="tag">Fictional data only</span>
+          </div>
+
+          <label for="report-text">Report text</label>
+          <textarea id="report-text" name="text" rows="5" maxlength="1200" required></textarea>
+          <p class="hint">Do not enter real personal information. Custom text stays in this browser and is treated only as report data.</p>
+
+          <label for="place">Place shown in a draft</label>
+          <input id="place" name="place" type="text" maxlength="120" autocomplete="off">
+
+          <div class="form-grid">
+            <label>Hazard
+              <select name="hazard">
+                <option value="flood">Flood</option><option value="earthquake">Earthquake</option>
+                <option value="fire">Fire</option><option value="storm">Storm</option>
+                <option value="landslide">Landslide</option><option value="other">Other hazard</option>
+                <option value="unknown">Unknown</option>
+              </select>
+            </label>
+            <label>Source type
+              <select name="source">
+                <option value="official">Official source</option><option value="news">News source</option>
+                <option value="community">Community report</option><option value="social">Social media</option>
+                <option value="anonymous">Anonymous report</option>
+              </select>
+            </label>
+            <label>Independent confirmations
+              <select name="corroboration">
+                <option value="0">None</option><option value="1">One</option><option value="2">Two or more</option>
+              </select>
+            </label>
+            <label>Freshness
+              <select name="freshness">
+                <option value="fresh">Fresh</option><option value="unknown">Unknown</option><option value="stale">Stale</option>
+              </select>
+            </label>
+            <label>Location precision
+              <select name="location">
+                <option value="exact">Exact location</option><option value="area">General area</option>
+                <option value="missing">Missing</option>
+              </select>
+            </label>
+            <label>Severity
+              <select name="severity">
+                <option value="low">Low</option><option value="moderate">Moderate</option>
+                <option value="high">High</option><option value="critical">Critical</option>
+                <option value="unknown">Unknown</option>
+              </select>
+            </label>
+            <label>Conflicting evidence
+              <select name="conflict">
+                <option value="none">No conflict</option><option value="minor">Minor conflict</option>
+                <option value="major">Major conflict</option>
+              </select>
+            </label>
+            <label>Requested action
+              <select name="action">
+                <option value="monitor">Monitor only</option><option value="alert">Public alert</option>
+                <option value="resources">Allocate resources</option><option value="evacuation">Evacuation</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="form-actions">
+            <button class="button primary" id="run-button" type="submit">Run policy check</button>
+            <button class="button secondary" id="reset-button" type="button">Reset demo</button>
+          </div>
+          <p class="fine-print">This is deterministic rule-based triage for presentation. It is not a live LLM, live RAG lookup, emergency feed, or dispatch system.</p>
+        </form>
+
+        <section class="panel result-panel" aria-labelledby="result-title">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Decision trace</p>
+              <h3 id="result-title">No report assessed yet</h3>
+            </div>
+            <span class="tag" id="latency-tag">Logic time not measured</span>
+          </div>
+          <div id="result-empty" class="empty-state">
+            <p>Select a scenario above, then run the policy check.</p>
+            <p>The trace will show intake, source, corroboration, freshness, conflict, severity, and the human authority gate.</p>
+          </div>
+          <div id="result-content" hidden>
+            <div class="outcome" id="outcome-box" aria-live="polite"></div>
+            <div class="evidence-row">
+              <div>
+                <span class="metric-label">Evidence strength</span>
+                <strong id="evidence-band">—</strong>
+              </div>
+              <div>
+                <span class="metric-label">Illustrative evidence score</span>
+                <strong id="evidence-score">—</strong>
+                <div class="score-bar" aria-hidden="true"><span id="score-fill"></span></div>
+              </div>
+            </div>
+            <p class="fine-print">The score is a transparent demo heuristic, not a probability that the report is true.</p>
+
+            <h4>Why</h4>
+            <ul id="reasons"></ul>
+            <h4>Next safe step</h4>
+            <p id="next-step"></p>
+            <h4>What would change this assessment?</h4>
+            <ul id="what-would-change"></ul>
+
+            <div id="draft-box" class="draft-box" hidden>
+              <h4 id="draft-title"></h4>
+              <p id="draft-body"></p>
+              <p class="fine-print" id="draft-note"></p>
+            </div>
+
+            <h4>Policy check trace <span class="muted">(replayed in order)</span></h4>
+            <ol class="trace" id="trace"></ol>
+
+            <div class="human-gate">
+              <h4>Human operator decision</h4>
+              <p>Recording a choice here changes only this simulation. It sends nothing and dispatches nobody.</p>
+              <div class="human-actions" id="human-actions"></div>
+              <p id="human-decision" aria-live="polite"></p>
+            </div>
+          </div>
+
+          <div class="audit">
+            <h4>Audit log <span class="muted">(this browser tab only)</span></h4>
+            <ol id="audit-log"><li class="muted">No demo events yet.</li></ol>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section class="section alt" id="architecture" aria-labelledby="architecture-title">
+      <div class="section-heading">
+        <p class="eyebrow">System design</p>
+        <h2 id="architecture-title">Five agents, one accountable human</h2>
+        <p>The original hackathon system separated agent responsibilities. This guided redesign keeps those roles visible and inserts an explicit human decision gate before any alert or consequential action.</p>
+      </div>
+      <div class="architecture" role="list" aria-label="CrisisPilot workflow">
+        <article role="listitem"><span>01</span><h3>News Agent</h3><p>Collects disaster reports for a location from news sources, with fallback search.</p></article>
+        <article role="listitem"><span>02</span><h3>Alert Agent</h3><p>Analyzes whether reports describe a real threat and classifies type and severity.</p></article>
+        <article role="listitem"><span>03</span><h3>Message Agent</h3><p>Drafts a clear emergency message: what happened, where, severity, and what to do.</p></article>
+        <article role="listitem"><span>04</span><h3>Chat Agent</h3><p>Answers preparedness and safety questions with conversational context.</p></article>
+        <article role="listitem"><span>05</span><h3>Alert Sender</h3><p>Delivers an approved alert to a community channel such as Discord.</p></article>
+        <article class="human-card" role="listitem"><span>New gate</span><h3>Human Operator</h3><p>Added in this presentation redesign: reviews evidence, uncertainty, and wording before any consequential action.</p></article>
+      </div>
+      <pre class="flow" aria-label="Workflow diagram">Reports → Intake → Source + corroboration checks → Threat assessment
+        → Alert / response proposal → HUMAN DECISION → Delivery or hold</pre>
+    </section>
+
+    <section class="section" id="original" aria-labelledby="original-title">
+      <div class="two-column">
+        <div>
+          <p class="eyebrow">Original hackathon system</p>
+          <h2 id="original-title">What the team built</h2>
+          <p>CrisisPilot was built by <strong>Team Beacon Builders</strong> as a team project. The original implementation used a Streamlit dashboard, LangChain orchestration, Groq LLaMA-3.3-70B, Pydantic-validated outputs, Serper news with DuckDuckGo fallback, survival guides, an AI chat assistant, and Discord webhook alerts.</p>
+          <p>This presentation build does not pretend those live services are running here. It also corrects two original limitations honestly: the hackathon code did not include RAG verification or a human-approval gate, and alerts could be sent automatically. The guided simulation adds evidence checks and human authority as a redesign, without API keys or a backend.</p>
+        </div>
+        <div class="panel compact-panel">
+          <h3>Technology in the original</h3>
+          <ul class="chip-list">
+            <li>Python</li><li>Streamlit</li><li>LangChain</li><li>Groq LLaMA-3.3-70B</li>
+            <li>Pydantic</li><li>Serper News</li><li>DuckDuckGo</li><li>Discord Webhooks</li>
+          </ul>
+          <h3>Presentation build</h3>
+          <ul class="chip-list">
+            <li>Static HTML/CSS/JavaScript</li><li>Deterministic policy logic</li>
+            <li>Node test runner</li><li>No backend required</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="section alt" id="limits" aria-labelledby="limits-title">
+      <div class="section-heading">
+        <p class="eyebrow">Honest scope</p>
+        <h2 id="limits-title">Prototype limitations</h2>
+      </div>
+      <div class="limit-grid">
+        <article><h3>Not an emergency service</h3><p>It is not connected to official warning systems and must never replace local emergency numbers or authority guidance.</p></article>
+        <article><h3>Evidence quality varies</h3><p>News and social reports can be duplicated, stale, incomplete, or wrong. Corroboration and human review are therefore central.</p></article>
+        <article><h3>Demo logic is simplified</h3><p>The browser demo uses transparent rules and fictional inputs. It does not run the original LLM agents or retrieve live evidence.</p></article>
+        <article><h3>Production needs governance</h3><p>Real deployment would need authorised data partnerships, field validation, privacy/security review, language coverage, operator training, and accountability rules.</p></article>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p><strong>CrisisPilot</strong> — a Team Beacon Builders project. Guided simulation for presentation; no real alerts are sent from this page.</p>
+    <p>Pak Angels Generative AI Hackathon · 3rd place among 200+ teams</p>
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

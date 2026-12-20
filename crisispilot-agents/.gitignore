@@ -1,0 +1,17 @@
+# Secrets — never commit real keys
+.env
+
+# Python environment and caches
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Runtime state
+*.db
+*.db-journal
+audit_log.jsonl
