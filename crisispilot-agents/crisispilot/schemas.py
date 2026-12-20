@@ -109,12 +109,46 @@ class EvidenceCheck(BaseModel):
     detail: str
 
 
+class NewsItem(BaseModel):
+    """One live-news headline returned by Serper, classified for the operator."""
+
+    title: str
+    source: str | None = None
+    domain: str = ""
+    date: str | None = None
+    snippet: str = ""
+    link: str
+    # corroborating | conflicting | unrelated (deterministic keyword match)
+    stance: str = "unrelated"
+
+
+class NewsEvidence(BaseModel):
+    """Live-news (Serper) evidence gathered during verification.
+
+    ``status`` is one of: ``ok`` (matching headlines found), ``no_results``,
+    ``no_matching_headlines``, ``unavailable`` (search failed — verification
+    degraded to rules-only), ``not_configured`` (no SERPER_API_KEY).
+    Absence of news never counts against a report.
+    """
+
+    status: str
+    query: str = ""
+    items: list[NewsItem] = Field(default_factory=list)
+    # Distinct non-social domains corroborating hazard + location (cap 3).
+    independent_corroborating_sources: int = 0
+    corroborating_sources: list[str] = Field(default_factory=list)
+    conflicting_sources: list[str] = Field(default_factory=list)
+    detail: str = ""
+
+
 class VerificationResult(BaseModel):
     """Output of the verification stage.
 
     ``band``, ``evidence_score`` and ``route`` always come from the
     deterministic rules in :mod:`crisispilot.verification` — never from the
     LLM. ``evidence_score`` is a heuristic in [0, 1], not a probability.
+    ``news`` carries the live-news headlines the rules counted (or why none
+    were available), so the operator sees the actual evidence.
     """
 
     band: EvidenceBand
@@ -124,6 +158,10 @@ class VerificationResult(BaseModel):
     route: Route
     reasoning: str
     what_would_change: list[str] = Field(default_factory=list)
+    news: NewsEvidence | None = None
+    # Corroborations from live news / report + news combined (rules input).
+    news_corroborations: int = 0
+    total_corroborations: int = 0
 
 
 class VerificationNarrative(BaseModel):

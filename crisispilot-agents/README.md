@@ -65,7 +65,7 @@ schemas via structured output; there is no free-text parsing anywhere.
 | --- | --- | --- |
 | `intake` | deterministic | Validates the report, opens the audit trail |
 | `triage` | live LLM (Groq) | Classifies hazard + severity, summarises, lists immediate risks |
-| `verification` | **deterministic rules** + LLM narrative | Scores evidence (source trust, corroborations, freshness, location precision), detects conflicts, chooses the route. Band/route/score always come from the rules — the LLM only writes the explanation. Optional Serper corroboration search if `SERPER_API_KEY` is set |
+| `verification` | **deterministic rules** + live news + LLM narrative | Queries live headlines (Serper Google News) for hazard + location, then scores evidence (source trust, corroborations incl. independent news sources, freshness, location precision), detects conflicts, chooses the route. Band/route/score always come from the rules — the LLM only writes the explanation and may cite the headlines |
 | `planning` | live LLM (Groq) | Drafts the response plan, alert headline/message, resource and safety guidance |
 | `human_review` | **human interrupt** | Conflicting evidence: operator chooses proceed / reject / hold |
 | `human_gate` | **human interrupt** | Operator sees severity, evidence band, and the full plan, then approves / rejects / escalates |
@@ -91,9 +91,42 @@ Safety properties, enforced by graph structure rather than prompts:
 - Every node appends to the audit log (`audit_log.jsonl` by default):
   who acted, what they did, on which thread.
 
+### Live-news verification (Serper)
+
+Verification does not only trust the report's own fields. When
+`SERPER_API_KEY` is set, the verification agent first queries
+[Serper](https://serper.dev) Google News for the triaged hazard + location
+(past week, up to 10 headlines), then the deterministic rules count that
+evidence:
+
+- Each **distinct non-social news domain** whose headline/snippet matches
+  the hazard and location counts as **one independent corroboration**
+  (+0.10 to the heuristic score; report-supplied + news corroborations are
+  capped at 3 combined). Social-media domains are shown but never counted.
+- A matching headline that **contradicts** the report (denial, false-alarm,
+  "intact", "all clear" language) flags a conflict and routes the incident
+  to **human review** — it never auto-declares the report false.
+- **No matching headlines changes nothing.** Absence of coverage is not
+  evidence a report is false; the incident is judged on its own evidence.
+- The actual headlines — title, source, date, link, and their
+  corroborating/conflicting/unrelated classification — are stored in the
+  verification result, streamed in the CLI, returned by the API, and
+  written to the audit log, so the operator sees the evidence, not just a
+  score. The LLM narrative may cite them by source and date.
+- If Serper times out or errors, verification **degrades to rules-only**
+  with the failure noted in the audit trail. The pipeline never depends on
+  the search being up, and a failed search never counts against a report.
+- Without `SERPER_API_KEY`, live news is off (`serper_configured: false`
+  in `GET /health`) and verification is rules-only — stated honestly in
+  every audit trail, never silently faked.
+
+Search results are **evidence, not ground truth**: matching is
+keyword-based over titles/snippets, headlines can be wrong or recycled,
+and the human gate remains the final decision.
+
 ## Connect it live (2 minutes)
 
-You need two free keys. Nothing else.
+You need two free keys for the core pipeline, plus one optional free key for live-news verification.
 
 ### 1. Groq API key (the agents' brain)
 
@@ -112,7 +145,18 @@ for the current list and set `GROQ_MODEL` in `.env` if needed.
 2. Pick the channel alerts should post to → **Copy Webhook URL**.
 3. Put it in `.env` as `WEBHOOK_URL=...`.
 
-### 3. Install and configure
+### 3. Serper API key (live-news verification, optional but recommended)
+
+1. Sign up at [serper.dev](https://serper.dev) — signup includes
+   **2,500 free queries, no credit card** (checked Dec 2026; verify current
+   terms on the site). Each incident verification uses one query.
+2. Copy the API key from the dashboard.
+3. Put it in `.env` as `SERPER_API_KEY=...`, or paste it into the
+   `SERPER_API_KEY` environment variable in your hosting dashboard
+   (e.g. Render → service → Environment) and redeploy.
+4. Check `GET /health` — `serper_configured` should be `true`.
+
+### 4. Install and configure
 
 ```bash
 cd crisispilot-agents
@@ -131,7 +175,7 @@ anything fake. If `WEBHOOK_URL` is missing, an approved dispatch reports
 > in `.env` — approved alerts are then logged instead of sent. It is
 > **false by default**; dry-run is an explicit opt-in only.
 
-### 4. Smoke test
+### 5. Smoke test
 
 ```bash
 .venv/bin/python -m crisispilot.cli demo --scenario verified_flood
@@ -223,8 +267,10 @@ happens, via LangGraph `stream_mode="updates"`).
 All settings live in `.env` (see `.env.example` for comments):
 `GROQ_API_KEY` (required), `WEBHOOK_URL` (required for real alerts),
 `GROQ_MODEL`, `LLM_TEMPERATURE`, `LLM_TIMEOUT_SECONDS`, `LLM_MAX_RETRIES`,
-`WEBHOOK_DRY_RUN` (default `false`), `SERPER_API_KEY` (optional
-corroboration search), `CHECKPOINT_DB` (optional SQLite checkpoint path),
+`WEBHOOK_DRY_RUN` (default `false`), `SERPER_API_KEY` (live-news
+verification; unset = rules-only), `SERPER_TIMEOUT_SECONDS` (default 8),
+`SERPER_MAX_RETRIES` (default 1), `SERPER_MAX_RESULTS` (default 10),
+`CHECKPOINT_DB` (optional SQLite checkpoint path),
 `AUDIT_LOG_PATH`.
 
 ## Tests
@@ -235,6 +281,8 @@ corroboration search), `CHECKPOINT_DB` (optional SQLite checkpoint path),
 ```
 
 The suite covers the verification-rule matrix (routing invariants),
+live-news corroboration/conflict/degradation with mocked Serper HTTP
+(test double for the network only),
 graph routing for all sample reports, interrupt pause/resume, approve →
 exactly one dispatch, reject/escalate → no dispatch, double-resume safety,
 streaming order, webhook behaviour (no-URL, explicit dry-run, live POST
@@ -249,10 +297,9 @@ above once keys are added.
 
 ## Honest limitations
 
-- **Not for real emergency use.** This is a research/portfolio system.
-  It has no live data feeds (no sensor, weather, or official alert
-  integrations), no user authentication on the API, and no operational
-  hardening. In a real emergency, follow official channels.
+- **Not for real emergency use.** This is a research/portfolio system
+  with no user authentication on the API and no operational hardening.
+  In a real emergency, follow official channels.
 - **The evidence score is a heuristic, not a probability.** It is a
   transparent weighted score over source trust, corroboration count,
   freshness, and location precision, banded as strong / moderate / weak /
@@ -262,9 +309,14 @@ above once keys are added.
 - **The LLM can still be wrong** in triage and planning text. That is why
   routing is deterministic and a human approves every alert — but the
   operator must actually read the plan before approving.
-- **Corroboration is an input, not a discovery.** `independent_corroborations`
-  is supplied with the report; the optional Serper lookup is a helper, not
-  a fact-checking engine. The system never declares a report false.
+- **Live news is evidence, not ground truth.** Serper headlines are matched
+  by keywords over titles/snippets; a corroborating headline raises the
+  corroboration count inside the rules and a conflicting one forces human
+  review, but headlines can be wrong, recycled, or about a different event
+  with the same place name. No matching coverage never counts against a
+  report, and the system never declares a report false.
+- **No live data feeds beyond news search.** No sensor, weather, or
+  official alert integrations; sample reports are fictional input.
 - Single-process by default: in-memory checkpoints vanish on restart
   unless `CHECKPOINT_DB` points to a SQLite file.
 

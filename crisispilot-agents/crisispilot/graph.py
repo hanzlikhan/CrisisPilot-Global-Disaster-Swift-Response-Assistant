@@ -46,6 +46,7 @@ def build_graph(
     webhook: Any = None,
     audit: Any = None,
     checkpointer: Any = None,
+    news_client: Any = None,
 ):
     """Build and compile the CrisisPilot graph.
 
@@ -65,7 +66,9 @@ def build_graph(
     if checkpointer is None:
         checkpointer = _default_checkpointer(settings)
 
-    agents = CrisisAgents(settings=settings, llm=llm, webhook=webhook, audit=audit)
+    agents = CrisisAgents(
+        settings=settings, llm=llm, webhook=webhook, audit=audit, news_client=news_client
+    )
 
     builder = StateGraph(CrisisState)
     builder.add_node("intake", agents.intake)

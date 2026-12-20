@@ -64,7 +64,9 @@ To connect it (about 2 minutes):
   4. For real Discord alerts after you approve, also add:
                        WEBHOOK_URL=<your Discord webhook URL>
      (Discord: channel settings -> Integrations -> Webhooks -> New Webhook)
-  5. Re-run the same command.
+  5. Optional, for live-news corroboration during verification:
+                       SERPER_API_KEY=<your key from https://serper.dev>
+  6. Re-run the same command.
 """
 
 
@@ -180,6 +182,22 @@ class _StreamRenderer:
                 if isinstance(check, dict):
                     mark = "pass" if check.get("passed") else "FAIL"
                     _print(f"      [{mark}] {check.get('name')}: {check.get('detail')}")
+            news = verification.get("news")
+            if isinstance(news, dict):
+                _print(
+                    f"    live news: status={news.get('status')} "
+                    f"query={news.get('query')!r} "
+                    f"independent_corroborating="
+                    f"{news.get('independent_corroborating_sources')}"
+                )
+                for item in news.get("items") or []:
+                    if isinstance(item, dict):
+                        _print(
+                            f"      [{item.get('stance')}] {item.get('title')} "
+                            f"({item.get('source') or item.get('domain')}"
+                            + (f", {item.get('date')}" if item.get("date") else "")
+                            + f") {item.get('link')}"
+                        )
             if verification.get("reasoning"):
                 _print(f"    reasoning: {verification['reasoning']}")
             for item in verification.get("what_would_change") or []:
@@ -387,6 +405,13 @@ def _banner(settings, webhook) -> None:
     _print("CrisisPilot — live multi-agent disaster response")
     _print(f"  LLM: LIVE Groq ({settings.groq_model})")
     _print(f"  Webhook: {webhook_label}")
+    if getattr(settings, "serper_api_key", None):
+        _print("  Live news: LIVE Serper (headlines corroborate during verification)")
+    else:
+        _print(
+            "  Live news: NOT CONFIGURED (set SERPER_API_KEY in .env for "
+            "live headline corroboration; verification is rules-only)"
+        )
     _print("  Flow: collect -> verify -> plan -> HUMAN decides -> alert")
     _print()
 

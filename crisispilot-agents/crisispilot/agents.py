@@ -26,6 +26,7 @@ from langgraph.types import interrupt
 
 from crisispilot.config import Settings
 from crisispilot.llm import StructuredLLM
+from crisispilot.news import SerperNewsClient
 from crisispilot.schemas import (
     AlertPayload,
     AuditEntry,
@@ -54,8 +55,10 @@ VERIFICATION_SYSTEM = (
     "already decided the evidence band, heuristic score and route; those are "
     "final and you must not contradict them. Write a clear explanation of why "
     "the evidence is at that level and what additional evidence would change "
-    "the assessment. Never declare a report false or fake: weak evidence "
-    "means insufficient/unverified, nothing more."
+    "the assessment. If live-news headlines are provided, you may cite them "
+    "by source and date as corroborating or conflicting evidence; search "
+    "results are evidence, not ground truth. Never declare a report false "
+    "or fake: weak evidence means insufficient/unverified, nothing more."
 )
 
 PLANNING_SYSTEM = (
@@ -114,6 +117,9 @@ class CrisisAgents:
     llm: StructuredLLM
     webhook: Any
     audit: Any
+    # Live-news client (Serper). Built from settings when not injected;
+    # tests inject a double with a mocked HTTP transport.
+    news_client: Any = None
 
     # -- audit helper ------------------------------------------------------
     def _audit(self, config: RunnableConfig | None, actor: str, action: str, detail: str) -> dict:
@@ -169,22 +175,40 @@ class CrisisAgents:
         report = IncidentReport.model_validate(state["report"])
         triage = TriageResult.model_validate(state["triage"])
 
-        # Deterministic rules own band / score / route. Always.
-        result = assess_evidence(report, triage)
+        # Live news first: Serper headlines are a first-class evidence
+        # input to the deterministic rules (independent corroborating
+        # sources count; conflicting headlines force human review). Any
+        # search failure degrades to rules-only and is audited honestly.
+        news_client = self.news_client or SerperNewsClient(self.settings)
+        news = news_client.fetch(report, triage)
+        headline_lines = "; ".join(
+            f"[{item.stance}] {item.title} ({item.source or item.domain}"
+            + (f", {item.date}" if item.date else "")
+            + f") {item.link}"
+            for item in news.items[:5]
+        )
         entries = [
+            self._audit(
+                config,
+                "verification_agent",
+                "live_news_search",
+                news.detail + (f" Headlines: {headline_lines}" if headline_lines else ""),
+            )
+        ]
+
+        # Deterministic rules own band / score / route. Always.
+        result = assess_evidence(report, triage, news=news)
+        entries.append(
             self._audit(
                 config,
                 "verification_agent",
                 "evidence_assessed",
                 f"band={result.band.value}, heuristic_score={result.evidence_score:.2f}, "
-                f"route={result.route.value}, conflict={result.conflict_detected}.",
+                f"route={result.route.value}, conflict={result.conflict_detected}, "
+                f"news_corroborations={result.news_corroborations}, "
+                f"total_corroborations={result.total_corroborations}.",
             )
-        ]
-
-        # Optional corroboration search; failure degrades gracefully and can
-        # never change the deterministic band/route.
-        if self.settings.serper_api_key:
-            entries.append(self._serper_note(config, report, triage))
+        )
 
         # LLM narrative only: explanation text merged over the rule output.
         user = (
@@ -239,33 +263,6 @@ class CrisisAgents:
             "status": f"verified:{result.route.value}",
             "audit": entries,
         }
-
-    def _serper_note(
-        self, config: RunnableConfig | None, report: IncidentReport, triage: TriageResult
-    ) -> dict:
-        try:
-            import httpx
-
-            query = f"{triage.hazard.value} {report.location or ''}".strip()
-            response = httpx.post(
-                "https://google.serper.dev/search",
-                headers={"X-API-KEY": self.settings.serper_api_key or ""},
-                json={"q": query, "num": 5},
-                timeout=5.0,
-            )
-            response.raise_for_status()
-            organic = response.json().get("organic", [])
-            detail = (
-                f"Serper corroboration search for '{query}' returned "
-                f"{len(organic)} result(s); recorded for the operator. "
-                "Deterministic band/route unchanged."
-            )
-        except Exception as exc:
-            detail = (
-                f"Serper corroboration search unavailable ({exc}); continuing "
-                "with the evidence already in the report."
-            )
-        return self._audit(config, "verification_agent", "corroboration_search", detail)
 
     def planning(self, state: CrisisState, config: RunnableConfig = None) -> dict:
         report = IncidentReport.model_validate(state["report"])

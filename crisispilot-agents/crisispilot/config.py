@@ -38,8 +38,14 @@ class Settings(BaseSettings):
     # Dry-run is explicit opt-in only. Default is a real POST after approval.
     webhook_dry_run: bool = False
 
-    # --- Optional corroboration search (Serper) --------------------------
+    # --- Live-news verification (Serper Google News) ---------------------
+    # When set, verification queries live headlines for hazard + location
+    # and counts independent corroborating sources in the rules. When
+    # unset, verification is rules-only on the report's own evidence.
     serper_api_key: str | None = None
+    serper_timeout_seconds: float = 8.0
+    serper_max_retries: int = 1
+    serper_max_results: int = 10
 
     # --- Persistence ------------------------------------------------------
     checkpoint_db: str | None = None  # sqlite path; None = in-memory

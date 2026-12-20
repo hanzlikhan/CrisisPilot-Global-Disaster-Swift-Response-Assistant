@@ -14,6 +14,11 @@ Design invariants:
   declared false. Absence of evidence is not evidence of absence.
 - Resource allocation and evacuation always pass through the human gate when
   the evidence band is moderate or better; below that they hold / review.
+- Live news (Serper) is a first-class input: each distinct non-social news
+  domain corroborating hazard + location counts as one independent
+  corroboration (combined report+news cap 3). Conflicting headlines route
+  to human review. No matching news changes nothing — absence of coverage
+  is never evidence a report is false.
 """
 
 from __future__ import annotations
@@ -23,6 +28,7 @@ from crisispilot.schemas import (
     EvidenceCheck,
     HazardType,
     IncidentReport,
+    NewsEvidence,
     RequestedAction,
     Route,
     Severity,
@@ -74,8 +80,19 @@ def _band_for_score(score: float) -> EvidenceBand:
     return EvidenceBand.insufficient
 
 
-def assess_evidence(report: IncidentReport, triage: TriageResult) -> VerificationResult:
-    """Assess evidence strength and choose the route, deterministically."""
+def assess_evidence(
+    report: IncidentReport,
+    triage: TriageResult,
+    news: NewsEvidence | None = None,
+) -> VerificationResult:
+    """Assess evidence strength and choose the route, deterministically.
+
+    ``news`` is live-news evidence from Serper (see crisispilot.news).
+    Independent corroborating news sources add to the corroboration count
+    inside these rules; conflicting headlines force human review. Missing
+    or failed news search (status not_configured/unavailable/no results)
+    leaves the assessment exactly as it would be without news.
+    """
     checks: list[EvidenceCheck] = []
     what_would_change: list[str] = []
 
@@ -125,20 +142,39 @@ def assess_evidence(report: IncidentReport, triage: TriageResult) -> Verificatio
     if report.source_type in _LOW_TRUST_SOURCES:
         what_would_change.append("Confirmation from an official, news, sensor or eyewitness source")
 
-    corroborations = max(report.independent_corroborations, 0)
+    report_corroborations = max(report.independent_corroborations, 0)
+    news_corroborations = news.independent_corroborating_sources if news else 0
+    corroborations = report_corroborations + news_corroborations
     corroboration_points = _CORROBORATION_POINTS * min(corroborations, _CORROBORATION_CAP)
     checks.append(
         EvidenceCheck(
             name="independent_corroborations",
             passed=corroborations >= 1,
             detail=(
-                f"{corroborations} independent corroboration(s) "
-                f"(+{corroboration_points:.2f} to the heuristic score)"
+                f"{corroborations} independent corroboration(s): "
+                f"{report_corroborations} supplied with the report + "
+                f"{news_corroborations} live-news source(s) "
+                f"(+{corroboration_points:.2f} to the heuristic score, cap "
+                f"{_CORROBORATION_CAP})"
             ),
         )
     )
     if corroborations < 2:
         what_would_change.append("At least two independent corroborating reports")
+
+    news_conflict = bool(news and news.conflicting_sources)
+    if news is not None:
+        checks.append(
+            EvidenceCheck(
+                name="live_news",
+                passed=news_corroborations >= 1 and not news_conflict,
+                detail=news.detail,
+            )
+        )
+        if news.status in ("no_results", "no_matching_headlines"):
+            what_would_change.append(
+                "Live news or official coverage matching this hazard and location"
+            )
 
     freshness_points, freshness_detail = _freshness_points(report.reported_minutes_ago)
     checks.append(
@@ -165,18 +201,23 @@ def assess_evidence(report: IncidentReport, triage: TriageResult) -> Verificatio
     if location_present and not report.location_precise:
         what_would_change.append("A precise location (landmark, road, or coordinates)")
 
+    conflict_detected = report.conflicting_reports or news_conflict
     checks.append(
         EvidenceCheck(
             name="conflicting_reports",
-            passed=not report.conflicting_reports,
+            passed=not conflict_detected,
             detail=(
-                "other reports conflict with this one; a human must reconcile them"
+                "live-news headlines conflict with this report "
+                f"({', '.join(news.conflicting_sources) if news else ''}); "
+                "a human must reconcile them"
+                if news_conflict and not report.conflicting_reports
+                else "other reports conflict with this one; a human must reconcile them"
                 if report.conflicting_reports
-                else "no conflicting reports recorded"
+                else "no conflicting reports or headlines recorded"
             ),
         )
     )
-    if report.conflicting_reports:
+    if conflict_detected:
         what_would_change.append("Reconciliation of the conflicting reports by an operator")
 
     score = trust + corroboration_points + freshness_points
@@ -204,11 +245,12 @@ def assess_evidence(report: IncidentReport, triage: TriageResult) -> Verificatio
         )
     else:
         band = _band_for_score(score)
-        if report.conflicting_reports:
+        if conflict_detected:
             route = Route.human_review
             reasoning = (
                 f"Evidence band is {band.value} (heuristic score {score:.2f}), but "
-                f"conflicting reports exist, so a human operator must review and "
+                f"conflicting {'live-news headlines' if news_conflict else 'reports'} "
+                f"exist, so a human operator must review and "
                 f"reconcile them before any plan is made."
             )
         elif band in (EvidenceBand.weak, EvidenceBand.insufficient):
@@ -216,7 +258,8 @@ def assess_evidence(report: IncidentReport, triage: TriageResult) -> Verificatio
             reasoning = (
                 f"Evidence is {band.value} (heuristic score {score:.2f}): a "
                 f"{report.source_type.value} source with {corroborations} independent "
-                f"corroboration(s) is not enough to plan a response on. The report "
+                f"corroboration(s) ({news_corroborations} from live news) is not "
+                f"enough to plan a response on. The report "
                 f"is held as unverified and kept for corroboration."
             )
         elif report.requested_action in _GATED_ACTIONS:
@@ -241,7 +284,8 @@ def assess_evidence(report: IncidentReport, triage: TriageResult) -> Verificatio
             reasoning = (
                 f"Evidence band is {band.value} (heuristic score {score:.2f}) from a "
                 f"{report.source_type.value} source with {corroborations} independent "
-                f"corroboration(s). The incident proceeds to planning; a human "
+                f"corroboration(s) ({news_corroborations} from live news). "
+                f"The incident proceeds to planning; a human "
                 f"operator must still approve before any alert is sent."
             )
 
@@ -249,8 +293,11 @@ def assess_evidence(report: IncidentReport, triage: TriageResult) -> Verificatio
         band=band,
         evidence_score=score,
         checks=checks,
-        conflict_detected=report.conflicting_reports,
+        conflict_detected=conflict_detected,
         route=route,
         reasoning=reasoning,
         what_would_change=what_would_change,
+        news=news,
+        news_corroborations=news_corroborations,
+        total_corroborations=corroborations,
     )

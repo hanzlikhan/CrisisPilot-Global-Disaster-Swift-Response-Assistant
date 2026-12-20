@@ -175,12 +175,14 @@ def create_app(settings=None, graph=None, audit=None, webhook=None) -> FastAPI:
                 "mode": "live",
                 "groq_configured": False,
                 "webhook_configured": False,
+                "serper_configured": False,
                 "dry_run": False,
                 "detail": f"CrisisPilot package is incomplete: {_IMPORT_ERROR}",
             }
         settings_obj = ensure_settings()
         groq_configured = bool(getattr(settings_obj, "groq_api_key", None))
         webhook_configured = bool(getattr(settings_obj, "webhook_url", None))
+        serper_configured = bool(getattr(settings_obj, "serper_api_key", None))
         dry_run = bool(getattr(settings_obj, "webhook_dry_run", False))
         return {
             "status": "ok",
@@ -189,6 +191,7 @@ def create_app(settings=None, graph=None, audit=None, webhook=None) -> FastAPI:
             "groq_configured": groq_configured,
             "groq_model": getattr(settings_obj, "groq_model", None),
             "webhook_configured": webhook_configured,
+            "serper_configured": serper_configured,
             "dry_run": dry_run,
             "webhook_dry_run": dry_run,
             "detail": None if groq_configured else SETUP_DETAIL,
